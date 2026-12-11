@@ -146,9 +146,12 @@ run_container() {
 
 setup_gvisor() {
   local url=https://storage.googleapis.com/gvisor/releases/release/latest/x86_64
-  (cd "$here" && curl -fsSLO "$url/runsc" && curl -fsSLO "$url/runsc.sha512" && sha512sum -c runsc.sha512) || return 1
-  sudo install -m 0755 "$here/runsc" /usr/local/bin/runsc
-  runsc --version
+  # gVisor ships runsc as a tarball with the gvisor-bin/ sidecars it needs
+  # next to it (https://gvisor.dev/docs/user_guide/install/).
+  (cd "$here" && curl -fsSLO "$url/gvisor.tar.zstd" && curl -fsSLO "$url/gvisor.tar.zstd.sha512" \
+    && sha512sum -c gvisor.tar.zstd.sha512) || return 1
+  sudo tar --zstd -xf "$here/gvisor.tar.zstd" -C /usr/local/bin || return 1
+  runsc --version || return 1
   # runsc for the build, and runsc-dind with the flags gVisor's
   # Docker-in-gVisor guide adds. No --platform, so both use the default
   # (systrap).

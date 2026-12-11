@@ -8,6 +8,8 @@ mode=$1
 outfile=$2
 unset DOCKER_HOST
 
+# dind is docker:dind's wrapper that sets up nested cgroup v2. Without it,
+# kind's node container never reaches multi-user.target.
 case $mode in
   gvisor)
     # From gVisor's Docker-in-gVisor guide and its start-dockerd.sh
@@ -25,10 +27,10 @@ case $mode in
     echo 1 > /proc/sys/net/ipv4/ip_forward
     $ipt -t nat -A POSTROUTING -o "$dev" -j SNAT --to-source "$addr" -p tcp
     $ipt -t nat -A POSTROUTING -o "$dev" -j SNAT --to-source "$addr" -p udp
-    dockerd --iptables=false --ip6tables=false ${mtu:+--mtu="$mtu"} > /tmp/dockerd.log 2>&1 &
+    dind dockerd --iptables=false --ip6tables=false ${mtu:+--mtu="$mtu"} > /tmp/dockerd.log 2>&1 &
     ;;
   *)
-    dockerd > /tmp/dockerd.log 2>&1 &
+    dind dockerd > /tmp/dockerd.log 2>&1 &
     ;;
 esac
 
