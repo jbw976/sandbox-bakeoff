@@ -162,9 +162,13 @@ setup_gvisor() {
     | sudo tee "$f"
   sudo systemctl restart docker || return 1
   docker pull -q "$GO_IMAGE" && docker pull -q "$DIND_IMAGE" || return 1
-  # Prove the container really runs on gVisor: its kernel log is gVisor's.
-  docker run --rm --runtime=runsc "$GO_IMAGE" dmesg | tee "$out/gvisor-dmesg.txt"
-  grep -qi gvisor "$out/gvisor-dmesg.txt" || return 1
+  # Prove the container really runs on gVisor: its kernel log is gVisor's
+  # and its kernel version isn't the host's. dmesg needs CAP_SYSLOG, which
+  # Docker drops by default.
+  docker run --rm --runtime=runsc --cap-add SYSLOG "$GO_IMAGE" sh -c 'uname -r; dmesg' | tee "$out/gvisor-dmesg.txt"
+  local k
+  k=$(head -n1 "$out/gvisor-dmesg.txt")
+  grep -qi gvisor "$out/gvisor-dmesg.txt" || { [ -n "$k" ] && [ "$k" != "$(uname -r)" ]; } || return 1
   # Docker's restart above would have killed the proxy, so start it after.
   start_proxy && KIND=$(kind_bin)
 }
