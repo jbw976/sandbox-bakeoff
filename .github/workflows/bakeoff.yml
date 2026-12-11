@@ -1,0 +1,81 @@
+name: bakeoff
+
+# Can a plain container, gVisor (runsc, default platform) and a Firecracker
+# microVM each run function-kro's go build and go test, Docker or kind, and
+# reach a model proxy on the runner? Eight fresh runners per sandbox per push.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox:
+    name: ${{ matrix.sandbox }}-${{ matrix.rep }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        sandbox: [container, gvisor, firecracker]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - name: Checkout the bakeoff
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Checkout function-kro
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: crossplane-contrib/function-kro
+          ref: e31601535601dafbb06e9ce530012b4e78ab2176
+          path: fkro
+          persist-credentials: false
+
+      - name: Start the clock
+        run: echo "T0=$(date +%s.%N)" >> "$GITHUB_ENV"
+
+      - name: Install Nix
+        if: matrix.sandbox == 'firecracker'
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
+
+      - name: Run
+        run: bash run.sh "${{ matrix.sandbox }}" "${{ matrix.rep }}"
+
+      - name: Upload the result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-${{ matrix.sandbox }}-${{ matrix.rep }}
+          path: |
+            out/*.json
+            out/*.log
+            out/*.txt
+          if-no-files-found: ignore
+
+  aggregate:
+    needs: sandbox
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the bakeoff
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download the results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: result-*
+          path: results
+
+      - name: Aggregate
+        run: bash aggregate.sh results | tee summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the summary
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: summary
+          path: summary.md
